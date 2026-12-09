@@ -9,7 +9,7 @@
     "lint": "eslint",
     "setup": "node scripts/setup.mjs",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit -p . && tsc --noEmit -p convex",
+    "typecheck": "next typegen && tsc --noEmit -p . && tsc --noEmit -p convex",
     "seed": "npx convex run seed:demo",
     "n8n:export": "bash scripts/n8n-export.sh",
     "n8n:password": "node scripts/n8n-password.mjs"
