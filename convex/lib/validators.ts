@@ -48,6 +48,8 @@ export type Condition = Infer<typeof condition>;
 export type LoanStatus = Infer<typeof loanStatus>;
 export type Role = Infer<typeof role>;
 export type OutboxType = Infer<typeof outboxType>;
+export type AutomationKind = Infer<typeof automationKind>;
+export type AutomationStatus = Infer<typeof automationStatus>;
 
 // UI labels. Record<…> makes the compiler flag a missing label when a value is added.
 

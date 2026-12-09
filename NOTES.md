@@ -27,3 +27,8 @@ Findings from proving the risky parts before the real build. No secret values in
 - Port 5678: keep private until the n8n owner exists (or tell reviewers to create the owner first).
 - **Phase-3 setup item:** after a codespace stop/start, Docker (n8n + Mailpit) comes back via `post-start.sh`, but the Next dev server does not — it must be started again with `npm run dev` (and `npx convex dev` if functions change). Decide in Phase 3/9 whether `post-start.sh` starts it or the README says so.
 - Spike branch: keep `spike` (2579c14 and this results commit) until Phase 3 has folded these findings into the real code; delete it then. Phase 2 is not merged to `main`.
+
+## Phase 6 findings
+- While n8n is stopped, the Codespaces tunnel answers **401** (sometimes 502) for the public 5678 URL. A 4xx is therefore not proof that n8n rejected the event. n8n's "Respond to Webhook" nodes add `X-LendLoop-Receiver: n8n`; Convex treats a 4xx as permanent only with that header, otherwise retries.
+- `n8n import:credentials` accepts plain `data` and stores it encrypted with `N8N_ENCRYPTION_KEY`.
+- No CLI command deletes workflows in 2.50.8; the spike workflows were removed from SQLite with n8n stopped (backup first, foreign keys on).

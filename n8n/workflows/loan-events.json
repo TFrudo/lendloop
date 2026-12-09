@@ -1,0 +1,718 @@
+{
+  "id": "lendloopLoanEvt1",
+  "name": "Loan events → notify",
+  "active": false,
+  "nodes": [
+    {
+      "id": "n-webhook",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        200
+      ],
+      "webhookId": "lendloop-loan-events",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "lendloop/loan-events",
+        "responseMode": "responseNode",
+        "options": {
+          "rawBody": true
+        }
+      }
+    },
+    {
+      "id": "n-verify",
+      "name": "Verify signature",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        200
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Verify the Convex → n8n HMAC signature over the exact raw body (PLAN.md §2.8).\n// Never outputs the secret or the expected signature.\nconst crypto = require('crypto');\nconst item = $input.first();\nconst headers = item.json.headers || {}; // n8n lower-cases header names\nconst ts = String(headers['x-lendloop-timestamp'] || '');\nconst got = String(headers['x-lendloop-signature'] || '');\nlet raw = '';\ntry {\n  raw = (await this.helpers.getBinaryDataBuffer(0, 'data')).toString('utf8'); // Webhook option \"Raw Body\"\n} catch (e) {\n  raw = '';\n}\nconst secret = $env.HMAC_SECRET_CONVEX_TO_N8N || '';\nconst now = Math.floor(Date.now() / 1000);\nlet valid = false;\nif (secret && /^\\d{1,12}$/.test(ts) && Math.abs(now - Number(ts)) <= 300) {\n  const signed = `${ts}\\nPOST\\n/webhook/lendloop/loan-events\\n${raw}`;\n  const expected = 'sha256=' + crypto.createHmac('sha256', secret).update(signed).digest('hex');\n  const a = Buffer.from(expected);\n  const b = Buffer.from(got);\n  valid = a.length === b.length && crypto.timingSafeEqual(a, b);\n}\nlet event = null;\nif (valid) {\n  try { event = JSON.parse(raw); } catch (e) { valid = false; }\n}\nreturn [{ json: { valid, event } }];\n"
+      }
+    },
+    {
+      "id": "n-if",
+      "name": "Signature valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        440,
+        200
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c-76631745",
+              "leftValue": "={{ $json.valid }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "n-401",
+      "name": "Respond 401",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        660,
+        320
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{\"error\":\"invalid signature\"}",
+        "options": {
+          "responseCode": 401,
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "X-LendLoop-Receiver",
+                "value": "n8n"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "n-202",
+      "name": "Respond 202",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        660,
+        100
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{\"accepted\":true}",
+        "options": {
+          "responseCode": 202,
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "X-LendLoop-Receiver",
+                "value": "n8n"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "n-dedupe",
+      "name": "Remove duplicates",
+      "type": "n8n-nodes-base.removeDuplicates",
+      "typeVersion": 2,
+      "position": [
+        880,
+        100
+      ],
+      "parameters": {
+        "operation": "removeItemsSeenInPreviousExecutions",
+        "dedupeValue": "={{ $json.event.eventId }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "n-switch",
+      "name": "By event type",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3,
+      "position": [
+        1100,
+        100
+      ],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "c-3354513",
+                    "leftValue": "={{ $json.event.type }}",
+                    "rightValue": "loan.requested",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Requested"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "c-30324036",
+                    "leftValue": "={{ $json.event.type }}",
+                    "rightValue": "loan.approved",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Approved"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "c-52818443",
+                    "leftValue": "={{ $json.event.type }}",
+                    "rightValue": "loan.declined",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Declined"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "c-28207164",
+                    "leftValue": "={{ $json.event.type }}",
+                    "rightValue": "loan.cancelled",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Cancelled"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "c-94807313",
+                    "leftValue": "={{ $json.event.type }}",
+                    "rightValue": "loan.returned",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Returned"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "n-tpl-0",
+      "name": "Email: Requested",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1320,
+        -100
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a-to-0",
+              "name": "to",
+              "value": "={{ $json.event.recipient.email }}",
+              "type": "string"
+            },
+            {
+              "id": "a-su-0",
+              "name": "subject",
+              "value": "={{ $json.event.counterpartFirstName }} wants to borrow your {{ $json.event.tool.name }}",
+              "type": "string"
+            },
+            {
+              "id": "a-tx-0",
+              "name": "text",
+              "value": "=Hi {{ $json.event.recipient.firstName }},\n\n{{ $json.event.counterpartFirstName }} asked to borrow your {{ $json.event.tool.name }} from {{ $json.event.loan.startDate }} to {{ $json.event.loan.endDate }}.\nOpen LendLoop → Incoming to approve or decline.\n\nLendLoop",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "n-tpl-1",
+      "name": "Email: Approved",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1320,
+        20
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a-to-1",
+              "name": "to",
+              "value": "={{ $json.event.recipient.email }}",
+              "type": "string"
+            },
+            {
+              "id": "a-su-1",
+              "name": "subject",
+              "value": "=Approved: {{ $json.event.tool.name }}",
+              "type": "string"
+            },
+            {
+              "id": "a-tx-1",
+              "name": "text",
+              "value": "=Hi {{ $json.event.recipient.firstName }},\n\n{{ $json.event.counterpartFirstName }} approved your request for the {{ $json.event.tool.name }} ({{ $json.event.loan.startDate }} to {{ $json.event.loan.endDate }}).\nPlease agree on pick-up and return together.\n\nLendLoop",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "n-tpl-2",
+      "name": "Email: Declined",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1320,
+        140
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a-to-2",
+              "name": "to",
+              "value": "={{ $json.event.recipient.email }}",
+              "type": "string"
+            },
+            {
+              "id": "a-su-2",
+              "name": "subject",
+              "value": "=Declined: {{ $json.event.tool.name }}",
+              "type": "string"
+            },
+            {
+              "id": "a-tx-2",
+              "name": "text",
+              "value": "=Hi {{ $json.event.recipient.firstName }},\n\nYour request for the {{ $json.event.tool.name }} ({{ $json.event.loan.startDate }} to {{ $json.event.loan.endDate }}) was declined.\nTry other dates or another tool on LendLoop.\n\nLendLoop",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "n-tpl-3",
+      "name": "Email: Cancelled",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1320,
+        260
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a-to-3",
+              "name": "to",
+              "value": "={{ $json.event.recipient.email }}",
+              "type": "string"
+            },
+            {
+              "id": "a-su-3",
+              "name": "subject",
+              "value": "=Request cancelled: {{ $json.event.tool.name }}",
+              "type": "string"
+            },
+            {
+              "id": "a-tx-3",
+              "name": "text",
+              "value": "=Hi {{ $json.event.recipient.firstName }},\n\n{{ $json.event.counterpartFirstName }} cancelled their request for your {{ $json.event.tool.name }} ({{ $json.event.loan.startDate }} to {{ $json.event.loan.endDate }}). Nothing to do.\n\nLendLoop",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "n-tpl-4",
+      "name": "Email: Returned",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1320,
+        380
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a-to-4",
+              "name": "to",
+              "value": "={{ $json.event.recipient.email }}",
+              "type": "string"
+            },
+            {
+              "id": "a-su-4",
+              "name": "subject",
+              "value": "=Returned: {{ $json.event.tool.name }}",
+              "type": "string"
+            },
+            {
+              "id": "a-tx-4",
+              "name": "text",
+              "value": "=Hi {{ $json.event.recipient.firstName }},\n\n{{ $json.event.counterpartFirstName }} marked the {{ $json.event.tool.name }} as returned. Thanks for borrowing!\n\nLendLoop",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "n-send",
+      "name": "Send email",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        1540,
+        100
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "credentials": {
+        "smtp": {
+          "id": "lendloopMailpit1",
+          "name": "Mailpit SMTP"
+        }
+      },
+      "parameters": {
+        "fromEmail": "LendLoop <notifications@lendloop.test>",
+        "toEmail": "={{ $json.to }}",
+        "subject": "={{ $json.subject }}",
+        "emailFormat": "text",
+        "text": "={{ $json.text }}",
+        "options": {
+          "appendAttribution": false
+        }
+      }
+    },
+    {
+      "id": "n-sign",
+      "name": "Sign write-back",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1760,
+        100
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Write-back to Convex: \"notification sent\" for this event (idempotency key notify:<eventId>).\n// Signed with the n8n → Convex secret; only ids and statuses, no personal data.\nconst crypto = require('crypto');\nconst ev = $('Remove duplicates').item.json.event;\nconst body = JSON.stringify({\n  idempotencyKey: `notify:${ev.eventId}`,\n  loanId: ev.loan.id,\n  kind: 'request_notification',\n  status: 'sent',\n  workflow: $workflow.name,\n  executionId: String($execution.id),\n  detail: null,\n});\nconst ts = String(Math.floor(Date.now() / 1000));\nconst sig = 'sha256=' + crypto\n  .createHmac('sha256', $env.HMAC_SECRET_N8N_TO_CONVEX)\n  .update(`${ts}\\nPOST\\n/n8n/automation-events\\n${body}`)\n  .digest('hex');\nreturn { json: { body, ts, sig } };\n"
+      }
+    },
+    {
+      "id": "n-post",
+      "name": "POST to Convex",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1980,
+        100
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.CONVEX_SITE_URL }}/n8n/automation-events",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-LendLoop-Timestamp",
+              "value": "={{ $json.ts }}"
+            },
+            {
+              "name": "X-LendLoop-Signature",
+              "value": "={{ $json.sig }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.body }}",
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Verify signature",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify signature": {
+      "main": [
+        [
+          {
+            "node": "Signature valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Signature valid?": {
+      "main": [
+        [
+          {
+            "node": "Respond 202",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond 401",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Respond 202": {
+      "main": [
+        [
+          {
+            "node": "Remove duplicates",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Remove duplicates": {
+      "main": [
+        [
+          {
+            "node": "By event type",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "By event type": {
+      "main": [
+        [
+          {
+            "node": "Email: Requested",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Email: Approved",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Email: Declined",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Email: Cancelled",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Email: Returned",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email: Requested": {
+      "main": [
+        [
+          {
+            "node": "Send email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email: Approved": {
+      "main": [
+        [
+          {
+            "node": "Send email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email: Declined": {
+      "main": [
+        [
+          {
+            "node": "Send email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email: Cancelled": {
+      "main": [
+        [
+          {
+            "node": "Send email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email: Returned": {
+      "main": [
+        [
+          {
+            "node": "Send email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send email": {
+      "main": [
+        [
+          {
+            "node": "Sign write-back",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sign write-back": {
+      "main": [
+        [
+          {
+            "node": "POST to Convex",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "lendloopErrHndl1",
+    "timezone": "UTC",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all"
+  },
+  "pinData": {},
+  "tags": []
+}

@@ -23,8 +23,14 @@ services:
       N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
       # Where n8n calls Convex HTTP actions (.convex.site)
       CONVEX_SITE_URL: ${CONVEX_SITE_URL}
+      # HMAC secrets, one per direction. Workflows read them as {{$env.…}}; never stored in workflow JSON.
+      HMAC_SECRET_CONVEX_TO_N8N: ${HMAC_SECRET_CONVEX_TO_N8N:?run npm run setup}
+      HMAC_SECRET_N8N_TO_CONVEX: ${HMAC_SECRET_N8N_TO_CONVEX:?run npm run setup}
+      ADMIN_ALERT_EMAIL: ${ADMIN_ALERT_EMAIL:-admin@lendloop.test}
     volumes:
       - n8n-data:/home/node/.n8n
+      # Workflow + credential JSON from the repo, for `n8n import:*` (read-only)
+      - ./n8n:/lendloop:ro
 
   mailpit:
     image: axllent/mailpit:v1.34.1
