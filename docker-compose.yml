@@ -1,36 +1,80 @@
-# n8n + Mailpit for local automation. Import service and final settings come in Phase 9.
-# Values come from `.env` (git-ignored); see `.env.example`.
+# n8n + Mailpit for LendLoop's automations. `npm run setup` writes `.env` (git-ignored, mode 600);
+# see `.env.example`. Start: `docker compose up -d`.
+#
+#   n8n-import  one-shot: imports the SMTP credential + the 3 workflows from ./n8n and publishes
+#               (activates) them, before n8n starts. Re-runs on every `up`: the repo JSON is the
+#               source of truth (save editor changes first with `npm run n8n:export`).
+#   n8n         editor + webhooks on 5678
+#   mailpit     catches every email (inbox on 8025); nothing leaves the machine
+
+# Shared by n8n-import and n8n: same image, data volume and environment.
+x-n8n: &n8n
+  image: docker.n8n.io/n8nio/n8n:2.50.8
+  volumes:
+    - n8n-data:/home/node/.n8n
+    # Workflow + credential JSON from the repo (read-only)
+    - ./n8n:/lendloop:ro
+  environment: &n8n-env
+    # Public address (Codespaces: https://<codespace>-5678.app.github.dev/) so webhook URLs
+    # and editor links point at the forwarded port, not at localhost.
+    WEBHOOK_URL: ${N8N_PUBLIC_URL:?run npm run setup}
+    N8N_EDITOR_BASE_URL: ${N8N_PUBLIC_URL}
+    # Codespaces port forwarding is one reverse proxy in front of n8n.
+    N8N_PROXY_HOPS: "1"
+    # Encrypts stored credentials; must stay the same for the life of the n8n-data volume.
+    N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY:?run npm run setup}
+    GENERIC_TIMEZONE: UTC
+    TZ: UTC
+    N8N_DIAGNOSTICS_ENABLED: "false"
+    N8N_PERSONALIZATION_ENABLED: "false"
+    # Code nodes verify/sign HMACs: allow the crypto module and $env access.
+    NODE_FUNCTION_ALLOW_BUILTIN: crypto
+    N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
+    # Where n8n calls Convex HTTP actions (.convex.site; laptop: http://host.docker.internal:3211)
+    CONVEX_SITE_URL: ${CONVEX_SITE_URL:?run npm run setup}
+    # HMAC secrets, one per direction. Workflows read them as {{$env.…}}; never stored in workflow JSON.
+    HMAC_SECRET_CONVEX_TO_N8N: ${HMAC_SECRET_CONVEX_TO_N8N:?run npm run setup}
+    HMAC_SECRET_N8N_TO_CONVEX: ${HMAC_SECRET_N8N_TO_CONVEX:?run npm run setup}
+    ADMIN_ALERT_EMAIL: ${ADMIN_ALERT_EMAIL:-admin@example.test}
+  extra_hosts:
+    # Laptop mode: reach a local Convex backend (npx convex dev --local) on the host.
+    - "host.docker.internal:host-gateway"
+
 services:
+  n8n-import:
+    <<: *n8n
+    restart: "no"
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -e
+        n8n import:credentials --input=/lendloop/credentials/mailpit-smtp.json
+        n8n import:workflow --separate --input=/lendloop/workflows
+        # Import always deactivates; publish = activate (n8n 2.x), applied when n8n starts.
+        for id in lendloopLoanEvt1 lendloopOverdue1 lendloopErrHndl1; do
+          n8n publish:workflow --id=$$id
+        done
+
   n8n:
-    image: docker.n8n.io/n8nio/n8n:2.50.8
+    <<: *n8n
     restart: unless-stopped
+    environment:
+      <<: *n8n-env
+      # Headless n8n owner (no claimable setup page). `npm run setup` generates the password and
+      # its bcrypt hash into .env; read the password with `npm run n8n:password`.
+      # n8n re-applies these on every start, so a password changed in the editor doesn't stick.
+      N8N_INSTANCE_OWNER_MANAGED_BY_ENV: "true"
+      N8N_INSTANCE_OWNER_EMAIL: ${N8N_OWNER_EMAIL:-owner@example.test}
+      N8N_INSTANCE_OWNER_FIRST_NAME: LendLoop
+      N8N_INSTANCE_OWNER_LAST_NAME: Admin
+      N8N_INSTANCE_OWNER_PASSWORD_HASH: ${N8N_INSTANCE_OWNER_PASSWORD_HASH:?run npm run setup}
     ports:
       - "5678:5678"
-    environment:
-      # Public address (Codespaces: https://<codespace>-5678.app.github.dev/) so webhook URLs
-      # and editor links point at the forwarded port, not at localhost.
-      WEBHOOK_URL: ${N8N_PUBLIC_URL}
-      N8N_EDITOR_BASE_URL: ${N8N_PUBLIC_URL}
-      # Codespaces port forwarding is one reverse proxy in front of n8n.
-      N8N_PROXY_HOPS: "1"
-      N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY:?run npm run setup}
-      GENERIC_TIMEZONE: UTC
-      TZ: UTC
-      N8N_DIAGNOSTICS_ENABLED: "false"
-      N8N_PERSONALIZATION_ENABLED: "false"
-      # Code nodes verify/sign HMACs: allow the crypto module and $env access.
-      NODE_FUNCTION_ALLOW_BUILTIN: crypto
-      N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
-      # Where n8n calls Convex HTTP actions (.convex.site)
-      CONVEX_SITE_URL: ${CONVEX_SITE_URL}
-      # HMAC secrets, one per direction. Workflows read them as {{$env.…}}; never stored in workflow JSON.
-      HMAC_SECRET_CONVEX_TO_N8N: ${HMAC_SECRET_CONVEX_TO_N8N:?run npm run setup}
-      HMAC_SECRET_N8N_TO_CONVEX: ${HMAC_SECRET_N8N_TO_CONVEX:?run npm run setup}
-      ADMIN_ALERT_EMAIL: ${ADMIN_ALERT_EMAIL:-admin@example.test}
-    volumes:
-      - n8n-data:/home/node/.n8n
-      # Workflow + credential JSON from the repo, for `n8n import:*` (read-only)
-      - ./n8n:/lendloop:ro
+    depends_on:
+      n8n-import:
+        condition: service_completed_successfully
+      mailpit:
+        condition: service_started
 
   mailpit:
     image: axllent/mailpit:v1.34.1

@@ -40,3 +40,11 @@ Findings from proving the risky parts before the real build. No secret values in
 - A Wait over 65 s is saved to the database and resumes after an n8n restart, re-signing with the secret n8n has *then*. That's why the write-back refused during a wrong-secret break still lands once the secret is fixed.
 - Flow 3 signs its write-back with the same n8n → Convex secret, so with a wrong secret Convex refuses it (correct); the admin email and the n8n execution list are the immediate signals.
 - Mailpit's default database is temporary and deleted on exit; it now uses a named volume so stopping it (SMTP outage test) keeps the inbox.
+
+## Phase 9 findings (n8n 2.50.8)
+
+- n8n's production webhooks work **without** an owner (a fresh instance with only the placeholder owner ran Flow 1 and answered 401 + receiver header). The owner only matters for the editor login, and for our M1 port gate.
+- Headless owner: `N8N_INSTANCE_OWNER_MANAGED_BY_ENV=true` + `N8N_INSTANCE_OWNER_EMAIL` + `N8N_INSTANCE_OWNER_PASSWORD_HASH` (bcrypt, `$2a$10$…`). n8n applies it on **every** start (overwrites the existing owner), logs "Owner was set up successfully".
+- Docker Compose expands `$` inside `.env` values; a bcrypt hash must be single-quoted there.
+- `n8n-import` runs on every `docker compose up`: import deactivates, `publish:workflow` reactivates (on a running n8n within seconds). Editor changes are overwritten unless saved with `npm run n8n:export` first.
+- `npx convex env set NAME` (no value) reads the value from stdin, so secrets never appear on a command line.
