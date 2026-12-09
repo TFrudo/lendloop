@@ -1,0 +1,265 @@
+{
+  "id": "lendloopErrHndl1",
+  "name": "Error handler",
+  "active": false,
+  "nodes": [
+    {
+      "id": "e-trigger",
+      "name": "Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        200
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "e-build",
+      "name": "Build error summary",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        200
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Summarise the failed execution for the admin (PLAN.md §2.9 Flow 3).\n// Data minimisation: email addresses in error messages are masked; message capped at 200 chars.\nconst d = $input.first().json;\nconst ex = d.execution || {};\nconst wf = d.workflow || {};\nconst mask = (s) => String(s || '').replace(/[^\\s<>\"'@]+@[^\\s<>\"'@]+/g, '<email>');\nconst message = mask((ex.error && (ex.error.message || ex.error.description)) || (d.trigger && d.trigger.error && d.trigger.error.message) || 'unknown error').slice(0, 200);\nconst executionId = String(ex.id || $execution.id);\nreturn [{ json: {\n  workflow: String(wf.name || 'unknown workflow'),\n  executionId,\n  lastNodeExecuted: String(ex.lastNodeExecuted || 'unknown node'),\n  message,\n  url: ex.url || '',\n} }];\n"
+      }
+    },
+    {
+      "id": "e-email",
+      "name": "Email admin",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        440,
+        200
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "smtp": {
+          "id": "lendloopMailpit1",
+          "name": "Mailpit SMTP"
+        }
+      },
+      "parameters": {
+        "fromEmail": "LendLoop <alerts@lendloop.test>",
+        "toEmail": "={{ $env.ADMIN_ALERT_EMAIL }}",
+        "subject": "=LendLoop workflow failed: {{ $json.workflow }}",
+        "emailFormat": "text",
+        "text": "=Workflow: {{ $json.workflow }}\nExecution: {{ $json.executionId }}\nFailed node: {{ $json.lastNodeExecuted }}\nError: {{ $json.message }}\n\nOpen in n8n: {{ $json.url }}\nAlso listed on LendLoop Admin → Automation.",
+        "options": {
+          "appendAttribution": false
+        }
+      }
+    },
+    {
+      "id": "e-sign",
+      "name": "Sign write-back",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        200
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Write-back to Convex: one workflow_error event per failed execution (key error:<executionId>).\n// Signed when it runs, with the n8n → Convex secret as it is now (so a retry after a fix succeeds).\nconst crypto = require('crypto');\nconst e = $('Build error summary').first().json;\nconst body = JSON.stringify({\n  idempotencyKey: `error:${e.executionId}`,\n  loanId: null,\n  kind: 'workflow_error',\n  status: 'failed',\n  workflow: e.workflow,\n  executionId: e.executionId,\n  detail: `${e.lastNodeExecuted}: ${e.message}`.slice(0, 200),\n});\nconst ts = String(Math.floor(Date.now() / 1000));\nconst sig = 'sha256=' + crypto\n  .createHmac('sha256', $env.HMAC_SECRET_N8N_TO_CONVEX)\n  .update(`${ts}\\nPOST\\n/n8n/automation-events\\n${body}`)\n  .digest('hex');\nreturn [{ json: { body, ts, sig } }];\n"
+      }
+    },
+    {
+      "id": "e-post",
+      "name": "POST error to Convex",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        200
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.CONVEX_SITE_URL }}/n8n/automation-events",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-LendLoop-Timestamp",
+              "value": "={{ $json.ts }}"
+            },
+            {
+              "name": "X-LendLoop-Signature",
+              "value": "={{ $json.sig }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.body }}",
+        "options": {}
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "e-wait",
+      "name": "Wait 3 min, then retry once",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        1100,
+        360
+      ],
+      "webhookId": "lendloop-errhndl-wait",
+      "parameters": {
+        "resume": "timeInterval",
+        "amount": 3,
+        "unit": "minutes"
+      }
+    },
+    {
+      "id": "e-sign2",
+      "name": "Sign write-back (retry)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        360
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Write-back to Convex: one workflow_error event per failed execution (key error:<executionId>).\n// Signed when it runs, with the n8n → Convex secret as it is now (so a retry after a fix succeeds).\nconst crypto = require('crypto');\nconst e = $('Build error summary').first().json;\nconst body = JSON.stringify({\n  idempotencyKey: `error:${e.executionId}`,\n  loanId: null,\n  kind: 'workflow_error',\n  status: 'failed',\n  workflow: e.workflow,\n  executionId: e.executionId,\n  detail: `${e.lastNodeExecuted}: ${e.message}`.slice(0, 200),\n});\nconst ts = String(Math.floor(Date.now() / 1000));\nconst sig = 'sha256=' + crypto\n  .createHmac('sha256', $env.HMAC_SECRET_N8N_TO_CONVEX)\n  .update(`${ts}\\nPOST\\n/n8n/automation-events\\n${body}`)\n  .digest('hex');\nreturn [{ json: { body, ts, sig } }];\n"
+      }
+    },
+    {
+      "id": "e-post2",
+      "name": "POST error to Convex (retry)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1540,
+        360
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.CONVEX_SITE_URL }}/n8n/automation-events",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-LendLoop-Timestamp",
+              "value": "={{ $json.ts }}"
+            },
+            {
+              "name": "X-LendLoop-Signature",
+              "value": "={{ $json.sig }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.body }}",
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "Build error summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build error summary": {
+      "main": [
+        [
+          {
+            "node": "Email admin",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email admin": {
+      "main": [
+        [
+          {
+            "node": "Sign write-back",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sign write-back": {
+      "main": [
+        [
+          {
+            "node": "POST error to Convex",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "POST error to Convex": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Wait 3 min, then retry once",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait 3 min, then retry once": {
+      "main": [
+        [
+          {
+            "node": "Sign write-back (retry)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sign write-back (retry)": {
+      "main": [
+        [
+          {
+            "node": "POST error to Convex (retry)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "UTC",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all"
+  },
+  "pinData": {},
+  "tags": []
+}

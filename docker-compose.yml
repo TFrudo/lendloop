@@ -26,7 +26,7 @@ services:
       # HMAC secrets, one per direction. Workflows read them as {{$env.…}}; never stored in workflow JSON.
       HMAC_SECRET_CONVEX_TO_N8N: ${HMAC_SECRET_CONVEX_TO_N8N:?run npm run setup}
       HMAC_SECRET_N8N_TO_CONVEX: ${HMAC_SECRET_N8N_TO_CONVEX:?run npm run setup}
-      ADMIN_ALERT_EMAIL: ${ADMIN_ALERT_EMAIL:-admin@lendloop.test}
+      ADMIN_ALERT_EMAIL: ${ADMIN_ALERT_EMAIL:-admin@example.test}
     volumes:
       - n8n-data:/home/node/.n8n
       # Workflow + credential JSON from the repo, for `n8n import:*` (read-only)
@@ -40,6 +40,11 @@ services:
     environment:
       MP_SMTP_AUTH_ACCEPT_ANY: "true"
       MP_SMTP_AUTH_ALLOW_INSECURE: "true"
+      # Keep the inbox when Mailpit is stopped (the 8.3 SMTP-outage test); default is a temp DB.
+      MP_DATABASE: /data/mailpit.db
+    volumes:
+      - mailpit-data:/data
 
 volumes:
   n8n-data:
+  mailpit-data:

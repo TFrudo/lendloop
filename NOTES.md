@@ -32,3 +32,11 @@ Findings from proving the risky parts before the real build. No secret values in
 - While n8n is stopped, the Codespaces tunnel answers **401** (sometimes 502) for the public 5678 URL. A 4xx is therefore not proof that n8n rejected the event. n8n's "Respond to Webhook" nodes add `X-LendLoop-Receiver: n8n`; Convex treats a 4xx as permanent only with that header, otherwise retries.
 - `n8n import:credentials` accepts plain `data` and stores it encrypted with `N8N_ENCRYPTION_KEY`.
 - No CLI command deletes workflows in 2.50.8; the spike workflows were removed from SQLite with n8n stopped (backup first, foreign keys on).
+
+## Phase 8 findings (n8n 2.50.8)
+
+- n8n never calls the error workflow for **manual** runs (editor "Execute workflow"). It does for `cli` runs, but `n8n execute` starts the error workflow in its own process and exits when the main workflow ends, which cuts the error workflow off (left as "running", later "crashed"). To test Flow 3, trigger the failing workflow from the main instance (a scheduled run; for the test a temporary one-shot cron copy was imported and then replaced by the original).
+- With `executionOrder: v1`, branches run one after another; a Wait node in the first branch pauses the whole execution, so the admin email is chained **first** in Flow 3.
+- A Wait over 65 s is saved to the database and resumes after an n8n restart, re-signing with the secret n8n has *then*. That's why the write-back refused during a wrong-secret break still lands once the secret is fixed.
+- Flow 3 signs its write-back with the same n8n → Convex secret, so with a wrong secret Convex refuses it (correct); the admin email and the n8n execution list are the immediate signals.
+- Mailpit's default database is temporary and deleted on exit; it now uses a named volume so stopping it (SMTP outage test) keeps the inbox.
