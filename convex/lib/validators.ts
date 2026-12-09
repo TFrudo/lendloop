@@ -75,3 +75,10 @@ export const LOAN_STATUS_LABELS: Record<LoanStatus, string> = {
   cancelled: "Cancelled",
   returned: "Returned",
 };
+
+// Return shape of rules.availabilityFor (used in query `returns` validators).
+export const availability = v.union(
+  v.object({ status: v.literal("available") }),
+  v.object({ status: v.literal("on_loan"), until: v.string() }),
+  v.object({ status: v.literal("booked"), from: v.string() }),
+);

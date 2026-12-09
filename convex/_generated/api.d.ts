@@ -10,7 +10,13 @@
 
 import type * as admin from "../admin.js";
 import type * as lib_auth from "../lib/auth.js";
+import type * as lib_dates from "../lib/dates.js";
+import type * as lib_rules from "../lib/rules.js";
+import type * as lib_tools from "../lib/tools.js";
 import type * as lib_validators from "../lib/validators.js";
+import type * as loans from "../loans.js";
+import type * as outbox from "../outbox.js";
+import type * as tools from "../tools.js";
 import type * as users from "../users.js";
 
 import type {
@@ -22,7 +28,13 @@ import type {
 declare const fullApi: ApiFromModules<{
   admin: typeof admin;
   "lib/auth": typeof lib_auth;
+  "lib/dates": typeof lib_dates;
+  "lib/rules": typeof lib_rules;
+  "lib/tools": typeof lib_tools;
   "lib/validators": typeof lib_validators;
+  loans: typeof loans;
+  outbox: typeof outbox;
+  tools: typeof tools;
   users: typeof users;
 }>;
 
