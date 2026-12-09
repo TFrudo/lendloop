@@ -95,12 +95,26 @@
       }
     },
     {
+      "id": "o-loop",
+      "name": "Loop over loans",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        880,
+        200
+      ],
+      "parameters": {
+        "batchSize": 1,
+        "options": {}
+      }
+    },
+    {
       "id": "o-send",
       "name": "Send reminder",
       "type": "n8n-nodes-base.emailSend",
       "typeVersion": 2.1,
       "position": [
-        880,
+        1100,
         200
       ],
       "retryOnFail": true,
@@ -130,12 +144,12 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        1100,
+        1320,
         100
       ],
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "// Write-back to Convex: reminder sent for this loan. Signed; ids and statuses only, no personal data.\n// \"sent\" uses the daily key overdue:<loanId>:<date>, so a second run the same day is a duplicate\n// and Convex stops listing the loan. A failure gets its own key so it never blocks a later \"sent\".\nconst crypto = require('crypto');\nconst loan = $('Split out loans').item.json;\nconst date = $('Get overdue loans').first().json.date;\nconst body = JSON.stringify({\n  idempotencyKey: `overdue:${loan.loanId}:${date}`,\n  loanId: loan.loanId,\n  kind: 'overdue_reminder',\n  status: 'sent',\n  workflow: $workflow.name,\n  executionId: String($execution.id),\n  detail: null,\n});\nconst ts = String(Math.floor(Date.now() / 1000));\nconst sig = 'sha256=' + crypto\n  .createHmac('sha256', $env.HMAC_SECRET_N8N_TO_CONVEX)\n  .update(`${ts}\\nPOST\\n/n8n/automation-events\\n${body}`)\n  .digest('hex');\nreturn { json: { body, ts, sig } };\n"
+        "jsCode": "// Write-back to Convex: reminder sent for this loan. Signed; ids and statuses only, no personal data.\n// Runs once per loan inside the loop: email -> write-back -> next loan, so a write-back failure\n// can't leave several already-emailed loans unrecorded (a same-day rerun would email them again).\n// \"sent\" uses the daily key overdue:<loanId>:<date>, so a second run the same day is a duplicate\n// and Convex stops listing the loan. A failure gets its own key so it never blocks a later \"sent\".\nconst crypto = require('crypto');\nconst loan = $('Loop over loans').item.json;\nconst date = $('Get overdue loans').first().json.date;\nconst body = JSON.stringify({\n  idempotencyKey: `overdue:${loan.loanId}:${date}`,\n  loanId: loan.loanId,\n  kind: 'overdue_reminder',\n  status: 'sent',\n  workflow: $workflow.name,\n  executionId: String($execution.id),\n  detail: null,\n});\nconst ts = String(Math.floor(Date.now() / 1000));\nconst sig = 'sha256=' + crypto\n  .createHmac('sha256', $env.HMAC_SECRET_N8N_TO_CONVEX)\n  .update(`${ts}\\nPOST\\n/n8n/automation-events\\n${body}`)\n  .digest('hex');\nreturn { json: { body, ts, sig } };\n"
       }
     },
     {
@@ -144,12 +158,12 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        1100,
+        1320,
         320
       ],
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "// Write-back to Convex: reminder failed for this loan. Signed; ids and statuses only, no personal data.\n// \"sent\" uses the daily key overdue:<loanId>:<date>, so a second run the same day is a duplicate\n// and Convex stops listing the loan. A failure gets its own key so it never blocks a later \"sent\".\nconst crypto = require('crypto');\nconst loan = $('Split out loans').item.json;\nconst date = $('Get overdue loans').first().json.date;\nconst body = JSON.stringify({\n  idempotencyKey: `overdue:${loan.loanId}:${date}:failed:${$execution.id}`,\n  loanId: loan.loanId,\n  kind: 'overdue_reminder',\n  status: 'failed',\n  workflow: $workflow.name,\n  executionId: String($execution.id),\n  detail: 'email failed',\n});\nconst ts = String(Math.floor(Date.now() / 1000));\nconst sig = 'sha256=' + crypto\n  .createHmac('sha256', $env.HMAC_SECRET_N8N_TO_CONVEX)\n  .update(`${ts}\\nPOST\\n/n8n/automation-events\\n${body}`)\n  .digest('hex');\nreturn { json: { body, ts, sig } };\n"
+        "jsCode": "// Write-back to Convex: reminder failed for this loan. Signed; ids and statuses only, no personal data.\n// Runs once per loan inside the loop: email -> write-back -> next loan, so a write-back failure\n// can't leave several already-emailed loans unrecorded (a same-day rerun would email them again).\n// \"sent\" uses the daily key overdue:<loanId>:<date>, so a second run the same day is a duplicate\n// and Convex stops listing the loan. A failure gets its own key so it never blocks a later \"sent\".\nconst crypto = require('crypto');\nconst loan = $('Loop over loans').item.json;\nconst date = $('Get overdue loans').first().json.date;\nconst body = JSON.stringify({\n  idempotencyKey: `overdue:${loan.loanId}:${date}:failed:${$execution.id}`,\n  loanId: loan.loanId,\n  kind: 'overdue_reminder',\n  status: 'failed',\n  workflow: $workflow.name,\n  executionId: String($execution.id),\n  detail: 'email failed',\n});\nconst ts = String(Math.floor(Date.now() / 1000));\nconst sig = 'sha256=' + crypto\n  .createHmac('sha256', $env.HMAC_SECRET_N8N_TO_CONVEX)\n  .update(`${ts}\\nPOST\\n/n8n/automation-events\\n${body}`)\n  .digest('hex');\nreturn { json: { body, ts, sig } };\n"
       }
     },
     {
@@ -158,7 +172,7 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        1320,
+        1540,
         100
       ],
       "retryOnFail": true,
@@ -193,7 +207,7 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        1320,
+        1540,
         320
       ],
       "retryOnFail": true,
@@ -272,6 +286,18 @@
       "main": [
         [
           {
+            "node": "Loop over loans",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop over loans": {
+      "main": [
+        [],
+        [
+          {
             "node": "Send reminder",
             "type": "main",
             "index": 0
@@ -313,6 +339,28 @@
         [
           {
             "node": "POST failed to Convex",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "POST sent to Convex": {
+      "main": [
+        [
+          {
+            "node": "Loop over loans",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "POST failed to Convex": {
+      "main": [
+        [
+          {
+            "node": "Loop over loans",
             "type": "main",
             "index": 0
           }
