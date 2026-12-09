@@ -31,21 +31,23 @@ export const grant = internalMutation({
   },
 });
 
-/** Admin → Users tab: everyone, for the Trusted Lender switch. */
+/**
+ * Admin → Users tab: everyone, for the Trusted Lender switch.
+ * No email: emails never reach another user's browser, admins included (§2.10 #5).
+ */
 export const users = adminQuery({
   args: {},
   returns: v.array(
     v.object({
       _id: v.id("users"),
       firstName: v.string(),
-      email: v.string(),
       role,
       trustedLender: v.boolean(),
     }),
   ),
   handler: async (ctx) => {
     const rows = await ctx.db.query("users").take(500);
-    return rows.map(({ _id, firstName, email, role, trustedLender }) => ({ _id, firstName, email, role, trustedLender }));
+    return rows.map(({ _id, firstName, role, trustedLender }) => ({ _id, firstName, role, trustedLender }));
   },
 });
 
@@ -200,8 +202,8 @@ export const setTrustedLender = adminMutation({
 });
 
 /**
- * N6: send an outbox event again. Keeps the same eventId, so n8n's duplicate check
- * stops a second email if the first delivery actually arrived.
+ * N6: send a FAILED outbox event again (§2.8: only failed rows get Retry). Keeps the same
+ * eventId, so n8n's duplicate check stops a second email if the first delivery actually arrived.
  */
 export const retryOutbox = adminMutation({
   args: { outboxId: v.id("outbox") },
@@ -210,6 +212,7 @@ export const retryOutbox = adminMutation({
     const row = await ctx.db.get(outboxId);
     if (!row) throw new ConvexError("Event not found.");
     if (row.status === "pending") throw new ConvexError("This event is already queued.");
+    if (row.status !== "failed") throw new ConvexError("Only failed events can be retried.");
     await ctx.db.patch(outboxId, { status: "pending", attempts: 0, lastError: undefined, nextAttemptAt: undefined });
     await ctx.scheduler.runAfter(0, internal.outbox.deliver, { eventId: row.eventId });
     return null;
