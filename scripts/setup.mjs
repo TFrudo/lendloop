@@ -13,6 +13,8 @@
 //   4. Convex env: CLERK_FRONTEND_API_URL, N8N_WEBHOOK_URL and both HMAC secrets
 //      (values piped through stdin: never on a command line, never printed).
 //   5. docker compose up -d (applies the new .env to n8n).
+//   6. Codespaces: port 5678 public once the n8n owner exists; start the dev server (shared script
+//      .devcontainer/open-n8n-and-app.sh, also run by post-start.sh on every codespace start).
 //
 // Safe to run again. Never prints a secret value. .env and .env.local are mode 600.
 // Flag --files-only: write .env.local and .env, skip Convex and Docker.
@@ -205,5 +207,11 @@ if (docker.status !== 0) {
   fail("docker compose up -d failed (is Docker running? see `docker compose logs`)");
 }
 console.log("✓ Docker: n8n + Mailpit up (workflows imported and active)");
+
+// 6. Same as on every codespace start: port 5678 public once the n8n owner exists (fallback
+//    command printed if gh fails), and the dev server on 3000 if it isn't running yet.
+//    Its output holds URLs and commands only, no secrets.
+const ports = spawnSync("bash", [".devcontainer/open-n8n-and-app.sh"], { stdio: "inherit" });
+if (ports.status !== 0) console.error("! Could not run .devcontainer/open-n8n-and-app.sh; run it by hand.");
 console.log(`  n8n login: ${OWNER_EMAIL} · password: npm run n8n:password (shown only on your screen)`);
-console.log("Next: npm run seed (demo data) · npm run dev (app on port 3000)");
+console.log("Next: npm run seed (demo data), then open port 3000 (Ports tab). App log: /tmp/next-dev.log");
