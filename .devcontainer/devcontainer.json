@@ -1,0 +1,33 @@
+{
+  "name": "LendLoop",
+  "image": "mcr.microsoft.com/devcontainers/typescript-node:24",
+  "features": {
+    "ghcr.io/devcontainers/features/docker-in-docker:2": {},
+    "ghcr.io/devcontainers/features/github-cli:1": {}
+  },
+  "hostRequirements": { "cpus": 2, "memory": "8gb" },
+  "secrets": {
+    "NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY": {
+      "description": "Clerk dashboard → API keys → Publishable key"
+    },
+    "CLERK_SECRET_KEY": {
+      "description": "Clerk dashboard → API keys → Secret key"
+    },
+    "CLERK_FRONTEND_API_URL": {
+      "description": "Clerk dashboard → Integrations → Convex → Frontend API URL"
+    }
+  },
+  "forwardPorts": [3000, 5678, 8025],
+  "portsAttributes": {
+    "3000": { "label": "LendLoop app", "onAutoForward": "openBrowser" },
+    "5678": { "label": "n8n" },
+    "8025": { "label": "Mailpit inbox" }
+  },
+  "postCreateCommand": "bash .devcontainer/post-create.sh",
+  "postStartCommand": "bash .devcontainer/post-start.sh",
+  "customizations": {
+    "vscode": {
+      "extensions": ["dbaeumer.vscode-eslint", "bradlc.vscode-tailwindcss"]
+    }
+  }
+}
