@@ -1,0 +1,332 @@
+{
+  "id": "lendloopOverdue1",
+  "name": "Overdue reminders",
+  "active": false,
+  "nodes": [
+    {
+      "id": "o-schedule",
+      "name": "Every day 08:00 UTC",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        100
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 1,
+              "triggerAtHour": 8
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "o-manual",
+      "name": "Run now (demo)",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "o-sign",
+      "name": "Sign request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        200
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Sign the GET to Convex with the n8n → Convex secret (PLAN.md §2.8). Empty body.\nconst crypto = require('crypto');\nconst path = '/n8n/overdue-loans';\nconst ts = String(Math.floor(Date.now() / 1000));\nconst sig = 'sha256=' + crypto\n  .createHmac('sha256', $env.HMAC_SECRET_N8N_TO_CONVEX)\n  .update(`${ts}\\nGET\\n${path}\\n`)\n  .digest('hex');\nreturn [{ json: { path, ts, sig } }];\n"
+      }
+    },
+    {
+      "id": "o-get",
+      "name": "Get overdue loans",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        200
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.CONVEX_SITE_URL + $json.path }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-LendLoop-Timestamp",
+              "value": "={{ $json.ts }}"
+            },
+            {
+              "name": "X-LendLoop-Signature",
+              "value": "={{ $json.sig }}"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "o-split",
+      "name": "Split out loans",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        660,
+        200
+      ],
+      "parameters": {
+        "fieldToSplitOut": "loans",
+        "options": {}
+      }
+    },
+    {
+      "id": "o-send",
+      "name": "Send reminder",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        880,
+        200
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueErrorOutput",
+      "credentials": {
+        "smtp": {
+          "id": "lendloopMailpit1",
+          "name": "Mailpit SMTP"
+        }
+      },
+      "parameters": {
+        "fromEmail": "LendLoop <notifications@lendloop.test>",
+        "toEmail": "={{ $json.borrower.email }}",
+        "subject": "=Reminder: please return the {{ $json.toolName }}",
+        "emailFormat": "text",
+        "text": "=Hi {{ $json.borrower.firstName }},\n\nThe {{ $json.toolName }} you borrowed was due back on {{ $json.endDate }} ({{ $json.daysOverdue }} day{{ $json.daysOverdue === 1 ? '' : 's' }} ago).\nPlease return it to the owner, or ask them for more time.\n\nLendLoop",
+        "options": {
+          "appendAttribution": false
+        }
+      }
+    },
+    {
+      "id": "o-sign-sent",
+      "name": "Sign: sent",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        100
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Write-back to Convex: reminder sent for this loan. Signed; ids and statuses only, no personal data.\n// \"sent\" uses the daily key overdue:<loanId>:<date>, so a second run the same day is a duplicate\n// and Convex stops listing the loan. A failure gets its own key so it never blocks a later \"sent\".\nconst crypto = require('crypto');\nconst loan = $('Split out loans').item.json;\nconst date = $('Get overdue loans').first().json.date;\nconst body = JSON.stringify({\n  idempotencyKey: `overdue:${loan.loanId}:${date}`,\n  loanId: loan.loanId,\n  kind: 'overdue_reminder',\n  status: 'sent',\n  workflow: $workflow.name,\n  executionId: String($execution.id),\n  detail: null,\n});\nconst ts = String(Math.floor(Date.now() / 1000));\nconst sig = 'sha256=' + crypto\n  .createHmac('sha256', $env.HMAC_SECRET_N8N_TO_CONVEX)\n  .update(`${ts}\\nPOST\\n/n8n/automation-events\\n${body}`)\n  .digest('hex');\nreturn { json: { body, ts, sig } };\n"
+      }
+    },
+    {
+      "id": "o-sign-failed",
+      "name": "Sign: failed",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        320
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Write-back to Convex: reminder failed for this loan. Signed; ids and statuses only, no personal data.\n// \"sent\" uses the daily key overdue:<loanId>:<date>, so a second run the same day is a duplicate\n// and Convex stops listing the loan. A failure gets its own key so it never blocks a later \"sent\".\nconst crypto = require('crypto');\nconst loan = $('Split out loans').item.json;\nconst date = $('Get overdue loans').first().json.date;\nconst body = JSON.stringify({\n  idempotencyKey: `overdue:${loan.loanId}:${date}:failed:${$execution.id}`,\n  loanId: loan.loanId,\n  kind: 'overdue_reminder',\n  status: 'failed',\n  workflow: $workflow.name,\n  executionId: String($execution.id),\n  detail: 'email failed',\n});\nconst ts = String(Math.floor(Date.now() / 1000));\nconst sig = 'sha256=' + crypto\n  .createHmac('sha256', $env.HMAC_SECRET_N8N_TO_CONVEX)\n  .update(`${ts}\\nPOST\\n/n8n/automation-events\\n${body}`)\n  .digest('hex');\nreturn { json: { body, ts, sig } };\n"
+      }
+    },
+    {
+      "id": "o-post-sent",
+      "name": "POST sent to Convex",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1320,
+        100
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.CONVEX_SITE_URL }}/n8n/automation-events",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-LendLoop-Timestamp",
+              "value": "={{ $json.ts }}"
+            },
+            {
+              "name": "X-LendLoop-Signature",
+              "value": "={{ $json.sig }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.body }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "o-post-failed",
+      "name": "POST failed to Convex",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1320,
+        320
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.CONVEX_SITE_URL }}/n8n/automation-events",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-LendLoop-Timestamp",
+              "value": "={{ $json.ts }}"
+            },
+            {
+              "name": "X-LendLoop-Signature",
+              "value": "={{ $json.sig }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.body }}",
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Every day 08:00 UTC": {
+      "main": [
+        [
+          {
+            "node": "Sign request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run now (demo)": {
+      "main": [
+        [
+          {
+            "node": "Sign request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sign request": {
+      "main": [
+        [
+          {
+            "node": "Get overdue loans",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get overdue loans": {
+      "main": [
+        [
+          {
+            "node": "Split out loans",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split out loans": {
+      "main": [
+        [
+          {
+            "node": "Send reminder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send reminder": {
+      "main": [
+        [
+          {
+            "node": "Sign: sent",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Sign: failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sign: sent": {
+      "main": [
+        [
+          {
+            "node": "POST sent to Convex",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sign: failed": {
+      "main": [
+        [
+          {
+            "node": "POST failed to Convex",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "lendloopErrHndl1",
+    "timezone": "UTC",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all"
+  },
+  "pinData": {},
+  "tags": []
+}

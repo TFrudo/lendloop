@@ -55,6 +55,16 @@ function parseWriteBack(raw: string) {
   };
 }
 
+/** n8n's daily overdue run asks which borrowers to remind today. */
+http.route({
+  path: "/n8n/overdue-loans",
+  method: "GET",
+  handler: httpAction(async (ctx, request) => {
+    if (!(await isSigned(request, ""))) return json(401, { error: "invalid signature" });
+    return json(200, await ctx.runQuery(internal.automation.overdueLoans, {}));
+  }),
+});
+
 /** n8n reports what it did for a loan (or a workflow error). Idempotent on idempotencyKey. */
 http.route({
   path: "/n8n/automation-events",
