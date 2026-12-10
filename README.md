@@ -15,7 +15,7 @@
 
 Stack: Next.js 16 (App Router) · Clerk · Convex · n8n 2.50 (Docker) · Mailpit · TypeScript · Tailwind + shadcn/ui.
 
-## Quick start (GitHub Codespaces, about 10 minutes)
+## Quick start (GitHub Codespaces, about 15 minutes)
 
 You need a free GitHub account, a free [Clerk](https://clerk.com) account and a free [Convex](https://convex.dev) account. Nothing is installed on your computer, and all email stays in a fake inbox.
 
@@ -28,8 +28,8 @@ You need a free GitHub account, a free [Clerk](https://clerk.com) account and a 
      "given_name": "{{user.first_name}}"
    }
    ```
-3. **Open the codespace.** Click the badge at the top. Codespaces asks for `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY` and `CLERK_FRONTEND_API_URL`: paste the three values from step 1. The codespace builds itself and runs `npm ci` (a few minutes).
-4. **Convex backend.** In the terminal, run `npx convex dev`. Log in, create a new project, and leave it running: it pushes the backend and watches for changes.
+3. **Open the codespace.** Click the badge at the top. Codespaces asks for `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY` and `CLERK_FRONTEND_API_URL`: paste the three values from step 1. The codespace builds itself and runs `npm ci` (about 5 minutes).
+4. **Convex backend.** In the terminal, run `npx convex dev`. Pick **Login or create an account**, open the login link it prints (or let it open the browser) and click **Confirm**. Then **create a new project** (any name, any region) and answer **No** to "Set up Convex AI files?". Leave it running: it pushes the backend and watches for changes. The first push ends in a red error that `CLERK_FRONTEND_API_URL` is not set. That is expected: step 5 sets it, and `convex dev` then pushes again by itself ("Convex functions ready!").
 5. **Setup.** Open a **new** terminal (Codespaces secrets load only in a new, login terminal) and run `npm run setup`. It generates all secrets into `.env` (mode 600, never printed), sets the Convex env, starts n8n and Mailpit with the 3 workflows imported and active, makes port 5678 (n8n) public so Convex can reach the webhook (3000 and 8025 stay private), and starts the app (`npm run dev`) in the background.
 6. **Demo data.** Run `npm run seed`. It adds 3 demo users (Alice, Bob, Carol; `@example.test` emails), 8 tools, a pending request, an active loan and an overdue loan. It's safe to run again.
 7. **Use the app.** Open the **Ports** tab → port **3000** → sign in with Clerk. Request one of Alice's tools, and the notification lands in **Mailpit** (port **8025**) within seconds.
